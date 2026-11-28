@@ -31,11 +31,16 @@ public class ConfigReader {
 
         else throw new RuntimeException("Headless property value is unsupported");
     }
-
+    public static String getSalesChannelId(){return getValue("storeSalesChannelId");}
     public static String apiBaseUrl(){
         return getValue("storeApiUrl");
     }
+    public static String uiBaseUrl(){
+        return getValue("storeUiUrl");
+    }
+    public static String adminApiBaseUrl(){return getValue("adminApiUrl");}
 
+    public static String getAdminKey(){return getValue("adminApiKey");}
     public static String getApiKey(){
         return getValue("apiKey");
     }

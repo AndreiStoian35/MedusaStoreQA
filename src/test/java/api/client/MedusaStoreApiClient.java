@@ -1,18 +1,16 @@
-package api;
+package api.client;
 
 import com.microsoft.playwright.APIRequestContext;
 import com.microsoft.playwright.APIResponse;
-import com.microsoft.playwright.Response;
 import com.microsoft.playwright.options.RequestOptions;
 import io.qameta.allure.Step;
-import utils.ConfigReader;
 
-public class MedusaStoreApi {
+public class MedusaStoreApiClient {
 
 
     public APIRequestContext apiRequestContext;
 
-    public MedusaStoreApi(APIRequestContext apiRequestContext) {
+    public MedusaStoreApiClient(APIRequestContext apiRequestContext) {
         this.apiRequestContext = apiRequestContext;
     }
 

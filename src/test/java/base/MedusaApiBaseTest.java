@@ -1,7 +1,8 @@
-package tests.base;
+package base;
 
-import api.MedusaStoreApi;
-import api.TestSteps;
+import api.client.MedusaAdminApiClient;
+import api.client.MedusaStoreApiClient;
+import api.testSteps.StoreApiTestSteps;
 import com.microsoft.playwright.*;
 import context.TestContext;
 import org.junit.jupiter.api.AfterEach;
@@ -14,12 +15,14 @@ import java.util.Map;
 
 public class MedusaApiBaseTest {
     protected Playwright playwright;
-    protected APIRequestContext apiRequestContext;
-    protected MedusaStoreApi medusaStoreApi;
+    protected APIRequestContext apiRequestContextStore;
+    protected APIRequestContext apiRequestContextAdmin;
+
+    protected MedusaStoreApiClient medusaStoreApi;
     protected APIRequest apiRequest;
     protected TestContext testContext;
     protected ApiUtils apiUtils;
-    protected TestSteps testSteps;
+    protected StoreApiTestSteps testSteps;
 
     @BeforeEach
     public void setUp(){
@@ -30,18 +33,21 @@ public class MedusaApiBaseTest {
         Map<String,String> headers = new HashMap<>();
         headers.put("x-publishable-api-key",ConfigReader.getApiKey());
         headers.put("Content-Type", "application/json");
+        headers.put("Authorization", ConfigReader.getAdminKey());
 
 
-        apiRequestContext = apiRequest.newContext(
+        apiRequestContextStore = apiRequest.newContext(
                 new APIRequest.NewContextOptions()
                         .setBaseURL(ConfigReader.apiBaseUrl())
                         .setExtraHTTPHeaders(headers)
         );
 
-        medusaStoreApi = new MedusaStoreApi(apiRequestContext);
+
+
+        medusaStoreApi = new MedusaStoreApiClient(apiRequestContextStore);
         testContext = new TestContext();
         apiUtils = new ApiUtils(medusaStoreApi);
-        testSteps = new TestSteps(testContext,apiUtils,medusaStoreApi);
+        testSteps = new StoreApiTestSteps(testContext,apiUtils,medusaStoreApi);
     }
 
     @AfterEach
@@ -54,7 +60,8 @@ public class MedusaApiBaseTest {
         finally {
             playwright = null;
             apiRequest = null;
-            apiRequestContext = null;
+            apiRequestContextStore = null;
+            apiRequestContextAdmin = null;
             testContext = null;
 
         }

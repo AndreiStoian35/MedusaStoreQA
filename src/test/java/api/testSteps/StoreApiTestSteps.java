@@ -1,20 +1,24 @@
-package api;
+package api.testSteps;
 
+import api.client.MedusaStoreApiClient;
+import api.data.AllProductsDTO;
+import api.data.AllRegionsDTO;
 import com.microsoft.playwright.APIResponse;
 import com.microsoft.playwright.options.RequestOptions;
 import context.TestContext;
-import data.CartDTO;
-import data.PaymentCollectionDTO;
+import tools.jackson.databind.ObjectMapper;
 import utils.ApiUtils;
 import utils.FileParseUtils;
 
-public class TestSteps {
+public class StoreApiTestSteps {
+
+    ObjectMapper mapper  = new ObjectMapper();
 
     private final TestContext testContext;
     private final ApiUtils apiUtils;
-    private final MedusaStoreApi medusaStoreApi;
+    private final MedusaStoreApiClient medusaStoreApi;
 
-    public TestSteps(TestContext testContext, ApiUtils apiUtils, MedusaStoreApi medusaStoreApi){
+    public StoreApiTestSteps(TestContext testContext, ApiUtils apiUtils, MedusaStoreApiClient medusaStoreApi){
         this.testContext = testContext;
         this.apiUtils = apiUtils;
         this.medusaStoreApi = medusaStoreApi;
@@ -23,7 +27,7 @@ public class TestSteps {
     public APIResponse createCart(){
         String createCartPayload = FileParseUtils.parseFileToStream("payloads/create-cart.json");
 
-        testContext.regionId = apiUtils.extractRegionId();
+        testContext.regionId = extractRegionId();
         String updatedCartPayload =  createCartPayload.replace("{regionId}",testContext.regionId);
 
         return medusaStoreApi.createCart(RequestOptions.create()
@@ -57,4 +61,25 @@ public class TestSteps {
                 ,RequestOptions.create()
                         .setData(actualPmtSessionJson));
     }
+
+
+    public String extractProductId(){
+        APIResponse response = medusaStoreApi.getAllProducts();
+
+        String responseBody = response.text();
+
+        AllProductsDTO allProductObjects  = mapper.readValue(responseBody,
+                AllProductsDTO.class);
+
+        return allProductObjects.products.getFirst().id;
+    }
+
+    public String extractRegionId(){
+        APIResponse response = medusaStoreApi.getAllRegions();
+        AllRegionsDTO allRegions = mapper.readValue(response.text(), AllRegionsDTO.class);
+
+        return allRegions.regions.getFirst().id;
+    }
 }
+
+

@@ -1,14 +1,14 @@
 package context;
 
-import data.AllProductsDTO;
-import data.ProductDTO;
+import api.data.ProductDTO;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class TestContext {
 
    public ProductDTO product = new ProductDTO();
-   public AllProductsDTO allProducts = new AllProductsDTO();
 
-   public String productId;
 
    public String regionId;
 
@@ -19,4 +19,15 @@ public class TestContext {
    public String shippingOptionId;
 
    public String paymentCollectionId;
+
+   public String productName;
+
+   public String productId;
+
+   public String variantPrice;
+
+   public String productPrice;
+
+   public List<String> productsTestData = new ArrayList<>();
+
 }

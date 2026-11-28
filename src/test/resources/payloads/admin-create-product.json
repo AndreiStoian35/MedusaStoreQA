@@ -1,0 +1,9 @@
+{
+  "title": "{productName}",
+  "options": [
+    {
+      "title": "Default option",
+      "values": ["Default option value"]
+    }
+  ]
+}

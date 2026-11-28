@@ -1,4 +1,4 @@
-package data;
+package api.data;
 
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

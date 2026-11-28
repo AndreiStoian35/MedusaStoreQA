@@ -1,12 +1,12 @@
 package tests.apiTests;
 
+import api.data.*;
 import com.microsoft.playwright.APIResponse;
 import com.microsoft.playwright.options.RequestOptions;
-import data.*;
 import io.qameta.allure.Allure;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import tests.base.MedusaApiBaseTest;
+import base.MedusaApiBaseTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import utils.FileParseUtils;
@@ -35,7 +35,7 @@ public class MedusaStoreApiTests extends MedusaApiBaseTest {
     @Test
     public void shouldReturnProduct(){
 
-        String pId = Allure.step("Select a product ID", () -> apiUtils.extractProductId());
+        String pId = Allure.step("Select a product ID", () -> testSteps.extractProductId());
         APIResponse response = medusaStoreApi.getProduct(pId);
 
         Allure.step("Verify the product details are present", () -> {
@@ -90,7 +90,7 @@ public class MedusaStoreApiTests extends MedusaApiBaseTest {
 
     @Test
     public void shouldReturnRegionById(){
-        String regionId = Allure.step("Select a region ID", () -> apiUtils.extractRegionId());
+        String regionId = Allure.step("Select a region ID", () -> testSteps.extractRegionId());
         APIResponse response = medusaStoreApi.getRegionById(regionId);
         Allure.step("Verify the region details are present", () -> {
             Assertions.assertEquals(200, response.status());

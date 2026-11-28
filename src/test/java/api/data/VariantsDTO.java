@@ -1,4 +1,4 @@
-package data;
+package api.data;
 
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -6,20 +6,16 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-public class ShippingOptionsDTO {
+@JsonIgnoreProperties(ignoreUnknown=true)
+public class VariantsDTO {
 
-    @JsonProperty("shipping_options")
-    public List<ShippingOptions> shippingOptionsList;
-
-
+    @JsonProperty("variants")
+    public List<Variants> variants;
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class ShippingOptions{
+    public static class Variants{
 
         @JsonProperty("id")
         public String id;
-
-        public String name;
     }
 }
