@@ -38,6 +38,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: AndreiStoian35/medusa-qa-app
+          ref: medusa-qa-app
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
           path: medusa-qa-lab
 
