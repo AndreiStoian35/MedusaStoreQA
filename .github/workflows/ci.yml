@@ -33,4 +33,15 @@ jobs:
 
       - name: Build with Maven
         run: mvn clean package -DskipTests
-    
+
+      - name: Checkout Medusa backend
+        uses: actions/checkout@v6
+        with:
+          repository: AndreiStoian35/medusa-qa-app
+          token: ${{ secrets.MEDUSA_REPO_TOKEN }}
+          path: medusa-qa-lab
+
+      - name: Verify repository checkouts
+        run: |
+          ls -la
+          ls -la medusa-qa-lab
