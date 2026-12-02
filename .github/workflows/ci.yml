@@ -1,4 +1,3 @@
-
 name: Medusa QA Framework CI
 
 on:
@@ -13,7 +12,6 @@ on:
 permissions:
   contents: read
 
-# Cancel older runs when a newer commit is pushed to the same branch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,7 +20,7 @@ jobs:
   test:
     name: Build and Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     services:
       postgres:
@@ -62,12 +60,12 @@ jobs:
 
     steps:
       - name: Checkout QA framework
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Checkout Medusa backend
-        uses: actions/checkout@v6
+      - name: Checkout Medusa backend and storefront
+        uses: actions/checkout@v7
         with:
           repository: AndreiStoian35/medusa-qa-app
           ref: main
@@ -75,7 +73,6 @@ jobs:
           path: medusa-qa-lab
           persist-credentials: false
 
-      # Java and Maven dependencies
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -83,7 +80,6 @@ jobs:
           java-version: "26"
           cache: maven
 
-      # Node and npm dependencies
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -98,7 +94,6 @@ jobs:
         working-directory: medusa-qa-lab
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      # Cache only the Chromium headless browser used by the tests.
       - name: Cache Playwright browser
         id: playwright-cache
         uses: actions/cache@v6
@@ -111,23 +106,20 @@ jobs:
           PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
           if [ "$PLAYWRIGHT_CACHE_HIT" = "true" ]; then
-            echo "Browser cache restored. Installing system dependencies only."
-
+            echo "Playwright browser cache restored; installing Linux system dependencies."
             mvn -B -ntp exec:java \
               -Dexec.mainClass=com.microsoft.playwright.CLI \
               -Dexec.args="install-deps chromium" \
               -Dexec.classpathScope=test
           else
-            echo "Browser cache miss. Installing Chromium headless shell and dependencies."
-
+            echo "Playwright browser cache miss; installing Chromium headless shell and dependencies."
             mvn -B -ntp exec:java \
               -Dexec.mainClass=com.microsoft.playwright.CLI \
               -Dexec.args="install --with-deps --only-shell chromium" \
               -Dexec.classpathScope=test
           fi
 
-      # Prepare the fresh CI database.
-      - name: Run Medusa database migrations
+      - name: Run Medusa database migrations and initial data seed
         working-directory: medusa-qa-lab/apps/backend
         run: npx medusa db:migrate --execute-safe-links
 
@@ -139,7 +131,6 @@ jobs:
           set -euo pipefail
 
           admin_password="$(openssl rand -hex 32)"
-
           echo "::add-mask::$admin_password"
 
           printf '%s' "$admin_password" > "$RUNNER_TEMP/ci-admin-password"
@@ -149,7 +140,6 @@ jobs:
             --email "$CI_ADMIN_EMAIL" \
             --password "$admin_password"
 
-      # Start the backend directly, without invoking Turborepo.
       - name: Start Medusa backend
         working-directory: medusa-qa-lab/apps/backend
         run: |
@@ -164,27 +154,25 @@ jobs:
               exit 0
             fi
 
-            echo "Waiting for Medusa... ($attempt/60)"
+            echo "Waiting for Medusa backend... ($attempt/60)"
             sleep 2
           done
 
-          echo "Medusa failed to start. Backend logs:"
-          cat "$RUNNER_TEMP/medusa-backend.log"
+          echo "Medusa backend failed to start. Recent logs:"
+          tail -n 200 "$RUNNER_TEMP/medusa-backend.log" || true
           exit 1
-      
 
-      - name: Generate CI admin API key
-        id: ci-admin-api-key
+      - name: Generate CI Admin and Store API keys
+        id: ci-api-keys
         env:
           CI_ADMIN_EMAIL: ci-admin@medusa.test
         run: |
           set -euo pipefail
 
-          trap 'rm -f "$RUNNER_TEMP/ci-admin-password"' EXIT
-
           admin_password="$(cat "$RUNNER_TEMP/ci-admin-password")"
+          rm -f "$RUNNER_TEMP/ci-admin-password"
 
-          # Authenticate the temporary Admin user
+          # Authenticate the temporary Admin user and obtain a JWT.
           login_payload="$(jq -n \
             --arg email "$CI_ADMIN_EMAIL" \
             --arg password "$admin_password" \
@@ -197,27 +185,134 @@ jobs:
             --data "$login_payload")"
 
           jwt_token="$(jq -er '.token' <<< "$login_response")"
-          echo "::add-mask::$jwt_token"
 
-          # Create a Secret API Key using the JWT
-          api_key_response="$(curl --fail-with-body --silent --show-error \
+          # Create the Secret API Key used by Java Admin API tests.
+          admin_key_response="$(curl --fail-with-body --silent --show-error \
             --request POST \
             --url http://localhost:9000/admin/api-keys \
             --header "Authorization: Bearer $jwt_token" \
             --header "Content-Type: application/json" \
-            --data '{"title":"GitHub Actions CI","type":"secret"}')"
+            --data '{"title":"GitHub Actions Admin Key","type":"secret"}')"
 
-          admin_api_key="$(jq -er '.api_key.token' <<< "$api_key_response")"
+          admin_api_key="$(jq -er '.api_key.token' <<< "$admin_key_response")"
 
+          # Find the Default Sales Channel created by initial-data-seed.ts.
+          channels_response="$(curl --fail-with-body --silent --show-error \
+            --url http://localhost:9000/admin/sales-channels \
+            --header "Authorization: Bearer $jwt_token")"
+
+          sales_channel_id="$(jq -er \
+            '[.sales_channels[] | select(.name == "Default Sales Channel")][0].id' \
+            <<< "$channels_response")"
+
+          # Create a Publishable API Key for Store API and storefront requests.
+          publishable_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/admin/api-keys \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data '{"title":"GitHub Actions Storefront Key","type":"publishable"}')"
+
+          publishable_key_id="$(jq -er '.api_key.id' <<< "$publishable_response")"
+          publishable_api_key="$(jq -er '.api_key.token' <<< "$publishable_response")"
+
+          # Scope the Publishable API Key to the default sales channel.
+          link_payload="$(jq -n --arg id "$sales_channel_id" '{add: [$id]}')"
+
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url "http://localhost:9000/admin/api-keys/$publishable_key_id/sales-channels" \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data "$link_payload" > /dev/null
+
+          # Write step outputs before masking; keep credentials out of console logs.
+          {
+            echo "admin_api_key=$admin_api_key"
+            echo "publishable_api_key=$publishable_api_key"
+            echo "sales_channel_id=$sales_channel_id"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$jwt_token"
           echo "::add-mask::$admin_api_key"
-          echo "admin_api_key=$admin_api_key" >> "$GITHUB_OUTPUT"
-          
+          echo "::add-mask::$publishable_api_key"
+          echo "CI API keys created and Publishable API Key linked to the default sales channel."
 
-      # This is the only Maven build/test invocation.
+      - name: Verify Medusa Store API
+        env:
+          CI_PUBLISHABLE_API_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
+        run: |
+          set -euo pipefail
+
+          check_store_endpoint() {
+            local endpoint="$1"
+            local label="$2"
+            local body_file="$RUNNER_TEMP/${label}.json"
+            local status
+
+            status="$(curl --silent --show-error \
+              --output "$body_file" \
+              --write-out "%{http_code}" \
+              --header "x-publishable-api-key: $CI_PUBLISHABLE_API_KEY" \
+              "http://localhost:9000/store/$endpoint")"
+
+            if [ "$status" != "200" ]; then
+              echo "$label returned HTTP $status. Response body:"
+              cat "$body_file"
+              return 1
+            fi
+
+            echo "$label returned HTTP 200."
+            cat "$body_file"
+          }
+
+          check_store_endpoint "regions" "regions-response"
+          check_store_endpoint "products" "products-response"
+
+      - name: Start Medusa storefront
+        working-directory: medusa-qa-lab/apps/storefront
+        env:
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
+          NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
+          NEXT_PUBLIC_DEFAULT_REGION: dk
+          NEXT_PUBLIC_BASE_URL: http://localhost:8000
+          NODE_ENV: development
+        run: |
+          nohup npm run dev -- --hostname 0.0.0.0 \
+            > "$RUNNER_TEMP/storefront.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/storefront.pid"
+
+      - name: Wait for storefront
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:8000/dk/store > /dev/null; then
+              echo "Storefront is healthy."
+              exit 0
+            fi
+
+            echo "Waiting for storefront... ($attempt/60)"
+            sleep 2
+          done
+
+          echo "Storefront failed to start. Recent logs:"
+          tail -n 200 "$RUNNER_TEMP/storefront.log" || true
+          exit 1
+
       - name: Run Maven tests
         env:
-          CI_ADMIN_API_KEY: ${{ steps.ci-admin-api-key.outputs.admin_api_key }}
-        run: mvn -B -ntp test -Dheadless=true -DadminApiKey="$CI_ADMIN_API_KEY"
+          CI_ADMIN_API_KEY: ${{ steps.ci-api-keys.outputs.admin_api_key }}
+          CI_PUBLISHABLE_API_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
+          CI_SALES_CHANNEL_ID: ${{ steps.ci-api-keys.outputs.sales_channel_id }}
+        run: |
+          mvn -B -ntp test \
+            -Dheadless=true \
+            -DadminApiKey="$CI_ADMIN_API_KEY" \
+            -DapiKey="$CI_PUBLISHABLE_API_KEY" \
+            -DstoreSalesChannelId="$CI_SALES_CHANNEL_ID" \
+            -DstoreApiUrl="http://localhost:9000/store/" \
+            -DadminApiUrl="http://localhost:9000/admin/" \
+            -DstoreUiUrl="http://localhost:8000/dk/store"
 
       - name: Upload Allure results
         if: always()
@@ -234,5 +329,14 @@ jobs:
         with:
           name: medusa-backend-logs
           path: ${{ runner.temp }}/medusa-backend.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload storefront logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: storefront-logs
+          path: ${{ runner.temp }}/storefront.log
           if-no-files-found: ignore
           retention-days: 7
