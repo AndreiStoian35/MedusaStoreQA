@@ -15,17 +15,27 @@ jobs:
     name: Build Java Framework
     runs-on: ubuntu-latest
 
+    env:
+      NODE_ENV: development
+      DATABASE_URL: postgres://medusa:medusa@localhost:5432/medusa-backend
+      DB_NAME: medusa-backend
+      STORE_CORS: http://localhost:8000
+      ADMIN_CORS: http://localhost:5173,http://localhost:9000
+      AUTH_CORS: http://localhost:5173,http://localhost:9000
+      JWT_SECRET: ci-only-jwt-secret
+      COOKIE_SECRET: ci-only-cookie-secret
+
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_USER: medusa
           POSTGRES_PASSWORD: medusa
-          POSTGRES_DB: medusa
+          POSTGRES_DB: medusa-backend
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U medusa -d medusa"
+          --health-cmd "pg_isready -U medusa -d medusa-backend"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
