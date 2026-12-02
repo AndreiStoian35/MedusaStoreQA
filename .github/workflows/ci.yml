@@ -135,7 +135,7 @@ jobs:
       - name: Start Medusa backend
         working-directory: medusa-qa-lab
         run: |
-          nohup npm run backend:dev \
+          nohup npm run backend:dev -- --output-logs=full --verbosity=2 \
             > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/medusa-backend.pid"
 
