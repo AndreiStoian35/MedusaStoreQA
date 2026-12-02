@@ -1,3 +1,4 @@
+
 name: Medusa QA Framework CI
 
 on:
@@ -9,11 +10,14 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build Java Framework
+    name: Build and Test Medusa QA Framework
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     env:
       NODE_ENV: development
@@ -24,6 +28,7 @@ jobs:
       AUTH_CORS: http://localhost:5173,http://localhost:9000
       JWT_SECRET: ci-only-jwt-secret
       COOKIE_SECRET: ci-only-cookie-secret
+      REDIS_URL: redis://localhost:6379
 
     services:
       postgres:
@@ -39,10 +44,24 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
+      # 1. Check out both repositories
+
       - name: Checkout testing framework
         uses: actions/checkout@v6
-
+        with:
+          persist-credentials: false
 
       - name: Checkout Medusa backend
         uses: actions/checkout@v6
@@ -51,14 +70,9 @@ jobs:
           ref: main
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
           path: medusa-qa-lab
+          persist-credentials: false
 
-      - name: Verify Medusa project files
-        working-directory: medusa-qa-lab
-        run: |
-          ls -la
-          test -f package.json
-          test -f package-lock.json
-          
+      # 2. Set up Node.js and Java
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -77,26 +91,103 @@ jobs:
           java-version: "26"
           cache: maven
 
+      - name: Verify Node, npm, Java and Maven
+        run: |
+          node --version
+          npm --version
+          java -version
+          mvn -version
+
+      # 3. Install Medusa dependencies
+
+      - name: Verify Medusa project files
+        working-directory: medusa-qa-lab
+        run: |
+          test -f package.json
+          test -f package-lock.json
+
       - name: Install Medusa dependencies
         working-directory: medusa-qa-lab
         run: npm ci
 
+      # 4. Build Java framework without executing tests
 
-      - name: Verify Node and npm
+      - name: Build Java framework
+        run: mvn -B clean package -DskipTests
+
+      # 5. Install Playwright browsers and system dependencies
+
+      - name: Install Playwright browsers
         run: |
-          node --version
-          npm --version
-      
+          mvn -B exec:java \
+            -Dexec.mainClass=com.microsoft.playwright.CLI \
+            -Dexec.args="install --with-deps" \
+            -Dexec.classpathScope=test
 
-      - name: Verify Java and Maven
+      # 6. Prepare Medusa database
+
+      - name: Run Medusa database migrations
+        working-directory: medusa-qa-lab/apps/backend
+        run: npx medusa db:migrate --execute-safe-links
+
+      # 7. Start Medusa backend
+
+      - name: Start Medusa backend
+        working-directory: medusa-qa-lab
         run: |
-          java -version
-          mvn -version
+          nohup npm run backend:dev \
+            > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/medusa-backend.pid"
 
-      - name: Verify repository checkouts
+      # 8. Wait until Medusa is healthy
+
+      - name: Wait for Medusa backend
         run: |
-          ls -la
-          ls -la medusa-qa-lab
+          for attempt in $(seq 1 36); do
+            status=$(curl -s -o /dev/null -w "%{http_code}" \
+              http://localhost:9000/health || true)
 
-      - name: Build with Maven
-        run: mvn clean package -DskipTests
+            if [ "$status" = "200" ]; then
+              echo "Medusa backend is healthy!"
+              exit 0
+            fi
+
+            echo "Waiting for Medusa... ($attempt/36)"
+            sleep 5
+          done
+
+          echo "Medusa failed to start. Backend logs:"
+          tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
+          exit 1
+
+      # 9. Execute Java tests
+
+      - name: Run Java tests
+        run: mvn -B test
+
+      # 10. Troubleshooting and test reporting
+
+      - name: Print Medusa logs on failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/medusa-backend.log" ]; then
+            tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
+          fi
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results
+          path: target/allure-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Medusa backend logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: medusa-backend-logs
+          path: ${{ runner.temp }}/medusa-backend.log
+          if-no-files-found: ignore
+          retention-days: 7
