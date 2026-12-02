@@ -27,6 +27,27 @@ jobs:
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
           path: medusa-qa-lab
 
+      - name: Verify Medusa PAT access
+        env:
+          GH_PAT: ${{ secrets.MEDUSA_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_PAT" ]; then
+            echo "::error::MEDUSA_REPO_TOKEN is missing or unavailable"
+            exit 1
+          fi
+
+          status=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $GH_PAT" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/AndreiStoian35/medusa-qa-app/contents?ref=medusa-qa-app)
+
+          echo "GitHub API response: $status"
+
+          if [ "$status" != "200" ]; then
+            echo "::error::The PAT cannot read the Medusa repository contents"
+            exit 1
+          fi
+
       - name: Set up JDK 26
         uses: actions/setup-java@v6
         with:
