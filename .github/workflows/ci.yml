@@ -70,11 +70,13 @@ jobs:
       - name: Install Medusa dependencies
         working-directory: medusa-qa-lab
         run: npm ci
-          - name: Verify Node and npm
-            run: |
-              node --version
-              npm --version
-          
+
+
+      - name: Verify Node and npm
+        run: |
+          node --version
+          npm --version
+      
 
       - name: Verify Java and Maven
         run: |
