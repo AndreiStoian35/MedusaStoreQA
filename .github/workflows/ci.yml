@@ -19,14 +19,6 @@ jobs:
       - name: Checkout testing framework
         uses: actions/checkout@v6
 
-      - name: Checkout Medusa backend
-        uses: actions/checkout@v6
-        with:
-          repository: AndreiStoian35/medusa-qa-app
-          ref: medusa-qa-app
-          token: ${{ secrets.MEDUSA_REPO_TOKEN }}
-          path: medusa-qa-lab
-
       - name: Verify Medusa PAT access
         env:
           GH_PAT: ${{ secrets.MEDUSA_REPO_TOKEN }}
@@ -47,6 +39,16 @@ jobs:
             echo "::error::The PAT cannot read the Medusa repository contents"
             exit 1
           fi
+
+      - name: Checkout Medusa backend
+        uses: actions/checkout@v6
+        with:
+          repository: AndreiStoian35/medusa-qa-app
+          ref: medusa-qa-app
+          token: ${{ secrets.MEDUSA_REPO_TOKEN }}
+          path: medusa-qa-lab
+
+
 
       - name: Set up JDK 26
         uses: actions/setup-java@v6
