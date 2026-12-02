@@ -133,10 +133,18 @@ jobs:
       # 7. Start Medusa backend
 
       - name: Start Medusa backend
-        working-directory: medusa-qa-lab
+        working-directory: medusa-qa-lab/apps/backend
         run: |
-          nohup npm run backend:dev -- --output-logs=full --verbosity=2 \
-            > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
+          echo "Current directory:"
+          pwd
+          
+          echo "Backend package:"
+          node -p "require('./package.json').name"
+          
+          echo "Available dev script:"
+          node -p "require('./package.json').scripts.dev"
+          
+          nohup npm run dev > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/medusa-backend.pid"
 
       # 8. Wait until Medusa is healthy
