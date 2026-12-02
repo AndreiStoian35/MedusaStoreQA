@@ -131,6 +131,24 @@ jobs:
         working-directory: medusa-qa-lab/apps/backend
         run: npx medusa db:migrate --execute-safe-links
 
+      - name: Create temporary CI admin user
+        working-directory: medusa-qa-lab/apps/backend
+        env:
+          CI_ADMIN_EMAIL: ci-admin@medusa.test
+        run: |
+          set -euo pipefail
+
+          admin_password="$(openssl rand -hex 32)"
+
+          echo "::add-mask::$admin_password"
+
+          printf '%s' "$admin_password" > "$RUNNER_TEMP/ci-admin-password"
+          chmod 600 "$RUNNER_TEMP/ci-admin-password"
+
+          npx medusa user \
+            --email "$CI_ADMIN_EMAIL" \
+            --password "$admin_password"
+
       # Start the backend directly, without invoking Turborepo.
       - name: Start Medusa backend
         working-directory: medusa-qa-lab/apps/backend
@@ -153,10 +171,53 @@ jobs:
           echo "Medusa failed to start. Backend logs:"
           cat "$RUNNER_TEMP/medusa-backend.log"
           exit 1
+      
+
+      - name: Generate CI admin API key
+        id: ci-admin-api-key
+        env:
+          CI_ADMIN_EMAIL: ci-admin@medusa.test
+        run: |
+          set -euo pipefail
+
+          trap 'rm -f "$RUNNER_TEMP/ci-admin-password"' EXIT
+
+          admin_password="$(cat "$RUNNER_TEMP/ci-admin-password")"
+
+          # Authenticate the temporary Admin user
+          login_payload="$(jq -n \
+            --arg email "$CI_ADMIN_EMAIL" \
+            --arg password "$admin_password" \
+            '{email: $email, password: $password}')"
+
+          login_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/auth/user/emailpass \
+            --header "Content-Type: application/json" \
+            --data "$login_payload")"
+
+          jwt_token="$(jq -er '.token' <<< "$login_response")"
+          echo "::add-mask::$jwt_token"
+
+          # Create a Secret API Key using the JWT
+          api_key_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/admin/api-keys \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data '{"title":"GitHub Actions CI","type":"secret"}')"
+
+          admin_api_key="$(jq -er '.api_key.token' <<< "$api_key_response")"
+
+          echo "::add-mask::$admin_api_key"
+          echo "admin_api_key=$admin_api_key" >> "$GITHUB_OUTPUT"
+          
 
       # This is the only Maven build/test invocation.
       - name: Run Maven tests
-        run: mvn -B -ntp test -Dheadless=true
+        env:
+          CI_ADMIN_API_KEY: ${{ steps.ci-admin-api-key.outputs.admin_api_key }}
+        run: mvn -B -ntp test -Dheadless=true -DadminApiKey="$CI_ADMIN_API_KEY"
 
       - name: Upload Allure results
         if: always()
