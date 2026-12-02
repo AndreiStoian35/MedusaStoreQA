@@ -13,22 +13,16 @@ on:
 permissions:
   contents: read
 
-jobs:
-  build:
-    name: Build and Test Medusa QA Framework
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+# Cancel older runs when a newer commit is pushed to the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-    env:
-      NODE_ENV: development
-      DATABASE_URL: postgres://medusa:medusa@localhost:5432/medusa-backend
-      DB_NAME: medusa-backend
-      STORE_CORS: http://localhost:8000
-      ADMIN_CORS: http://localhost:5173,http://localhost:9000
-      AUTH_CORS: http://localhost:5173,http://localhost:9000
-      JWT_SECRET: ci-only-jwt-secret
-      COOKIE_SECRET: ci-only-cookie-secret
-      REDIS_URL: redis://localhost:6379
+jobs:
+  test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -55,10 +49,19 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
-    steps:
-      # 1. Check out both repositories
+    env:
+      NODE_ENV: development
+      DATABASE_URL: postgres://medusa:medusa@localhost:5432/medusa-backend
+      DB_NAME: medusa-backend
+      STORE_CORS: http://localhost:8000
+      ADMIN_CORS: http://localhost:5173,http://localhost:9000
+      AUTH_CORS: http://localhost:5173,http://localhost:9000
+      JWT_SECRET: ci-only-jwt-secret
+      COOKIE_SECRET: ci-only-cookie-secret
+      REDIS_URL: redis://localhost:6379
 
-      - name: Checkout testing framework
+    steps:
+      - name: Checkout QA framework
         uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -72,8 +75,15 @@ jobs:
           path: medusa-qa-lab
           persist-credentials: false
 
-      # 2. Set up Node.js and Java
+      # Java and Maven dependencies
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "26"
+          cache: maven
 
+      # Node and npm dependencies
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -81,115 +91,81 @@ jobs:
           cache: npm
           cache-dependency-path: medusa-qa-lab/package-lock.json
 
-      - name: Set up npm version
-        run: npm install --global npm@11.19.1
-
-      - name: Set up JDK 26
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "26"
-          cache: maven
-
-      - name: Verify Node, npm, Java and Maven
-        run: |
-          node --version
-          npm --version
-          java -version
-          mvn -version
-
-      # 3. Install Medusa dependencies
-
-      - name: Verify Medusa project files
-        working-directory: medusa-qa-lab
-        run: |
-          test -f package.json
-          test -f package-lock.json
+      - name: Set up pinned npm version
+        run: npm install --global npm@11.19.1 --no-audit --no-fund
 
       - name: Install Medusa dependencies
         working-directory: medusa-qa-lab
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --no-fund
 
-      # 4. Build Java framework without executing tests
+      # Cache only the Chromium headless browser used by the tests.
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('pom.xml') }}-chromium-headless
 
-      - name: Build Java framework
-        run: mvn -B clean package -DskipTests
-
-      # 5. Install Playwright browsers and system dependencies
-
-      - name: Install Playwright browsers
+      - name: Install Playwright browser and system dependencies
+        env:
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
-          mvn -B exec:java \
-            -Dexec.mainClass=com.microsoft.playwright.CLI \
-            -Dexec.args="install --with-deps" \
-            -Dexec.classpathScope=test
+          if [ "$PLAYWRIGHT_CACHE_HIT" = "true" ]; then
+            echo "Browser cache restored. Installing system dependencies only."
 
-      # 6. Prepare Medusa database
+            mvn -B -ntp exec:java \
+              -Dexec.mainClass=com.microsoft.playwright.CLI \
+              -Dexec.args="install-deps chromium" \
+              -Dexec.classpathScope=test
+          else
+            echo "Browser cache miss. Installing Chromium headless shell and dependencies."
 
+            mvn -B -ntp exec:java \
+              -Dexec.mainClass=com.microsoft.playwright.CLI \
+              -Dexec.args="install --with-deps --only-shell chromium" \
+              -Dexec.classpathScope=test
+          fi
+
+      # Prepare the fresh CI database.
       - name: Run Medusa database migrations
         working-directory: medusa-qa-lab/apps/backend
         run: npx medusa db:migrate --execute-safe-links
 
-      # 7. Start Medusa backend
-
+      # Start the backend directly, without invoking Turborepo.
       - name: Start Medusa backend
         working-directory: medusa-qa-lab/apps/backend
         run: |
-          echo "Current directory:"
-          pwd
-          
-          echo "Backend package:"
-          node -p "require('./package.json').name"
-          
-          echo "Available dev script:"
-          node -p "require('./package.json').scripts.dev"
-          
           nohup npm run dev > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/medusa-backend.pid"
 
-      # 8. Wait until Medusa is healthy
-
       - name: Wait for Medusa backend
         run: |
-          for attempt in $(seq 1 36); do
-            status=$(curl -s -o /dev/null -w "%{http_code}" \
-              http://localhost:9000/health || true)
-
-            if [ "$status" = "200" ]; then
-              echo "Medusa backend is healthy!"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:9000/health > /dev/null; then
+              echo "Medusa backend is healthy."
               exit 0
             fi
 
-            echo "Waiting for Medusa... ($attempt/36)"
-            sleep 5
+            echo "Waiting for Medusa... ($attempt/60)"
+            sleep 2
           done
 
           echo "Medusa failed to start. Backend logs:"
-          tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
+          cat "$RUNNER_TEMP/medusa-backend.log"
           exit 1
 
-      # 9. Execute Java tests
-
-      - name: Run Java tests
-        run: mvn -B test
-
-      # 10. Troubleshooting and test reporting
-
-      - name: Print Medusa logs on failure
-        if: failure()
-        run: |
-          if [ -f "$RUNNER_TEMP/medusa-backend.log" ]; then
-            tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
-          fi
+      # This is the only Maven build/test invocation.
+      - name: Run Maven tests
+        run: mvn -B -ntp test -Dheadless=true
 
       - name: Upload Allure results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: allure-results
-          path: target/allure-results/
-          if-no-files-found: ignore
-          retention-days: 14
+          path: "**/allure-results/**"
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload Medusa backend logs
         if: failure()
