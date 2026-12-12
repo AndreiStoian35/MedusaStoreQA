@@ -27,6 +27,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+
       redis:
         image: redis:7-alpine
         ports:
@@ -39,6 +40,7 @@ jobs:
 
     env:
       NODE_ENV: development
+      DATABASE_URL: postgres://medusa:medusa@localhost:5432/medusa-backend
 
     steps:
       - name: Checkout repository
