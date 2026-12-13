@@ -53,6 +53,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Checkout Medusa backend
+        uses: actions/checkout@v6
+        with:
+          repository: AndreiStoian35/medusa-qa-app
+          ref: main
+          token: ${{ secrets.MEDUSA_REPO_TOKEN }}
+          path: medusa-qa-app
+
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
@@ -67,14 +75,6 @@ jobs:
 
       - name: Build Java Framework
         run: mvn clean package -DskipTests
-
-      - name: Checkout Medusa backend
-        uses: actions/checkout@v6
-        with:
-          repository: AndreiStoian35/medusa-qa-app
-          ref: main
-          token: ${{ secrets.MEDUSA_REPO_TOKEN }}
-          path: medusa-qa-app
 
       - name: NodeJs Setup
         uses: actions/setup-node@v6
