@@ -68,6 +68,10 @@ jobs:
           cache: npm
           cache-dependency-path: medusa-qa-app/package-lock.json
 
+      - name: Install NodeJs
+        run:  npm ci
+        working-directory: medusa-qa-app
+
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
@@ -83,3 +87,25 @@ jobs:
       - name: Build Java Framework
         run: mvn clean package -DskipTests
 
+      - name: Start Medusa Backend
+        run: npm run backend:dev &
+        working-directory: medusa-qa-app
+
+      - name: Backend Health Check
+        run: |
+          healthy=false
+          for i in {1..30};do
+            if curl --fail http://localhost:9000/health --silent --show-error; then
+              echo "Backend is healthy!"
+              healthy=true
+              break
+            else
+              echo "Backend not healthy yet"
+              sleep 5
+            fi
+          done
+          
+          if [ "$healthy" = false ]; then
+            echo "Backend failed to become healthy"
+            exit 1
+          fi
