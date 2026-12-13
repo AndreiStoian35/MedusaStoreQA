@@ -61,6 +61,13 @@ jobs:
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
           path: medusa-qa-app
 
+      - name: NodeJs Setup
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24.22.2"
+          cache: npm
+          cache-dependency-path: medusa-qa-app/package-lock.json
+
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
@@ -76,8 +83,3 @@ jobs:
       - name: Build Java Framework
         run: mvn clean package -DskipTests
 
-      - name: NodeJs Setup
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24.22.2"
-          cache: npm
