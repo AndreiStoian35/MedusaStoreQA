@@ -93,7 +93,7 @@ jobs:
       - name: Inspect Backend Logs
         run: |
           sleep 5
-          cat medusa-qa-app/backend.log
+          cat medusa-qa-lab/backend.log
 
       - name: Backend health check
         run: |
