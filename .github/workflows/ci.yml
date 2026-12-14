@@ -86,33 +86,51 @@ jobs:
       - name: Build Java framework
         run: mvn clean package -DskipTests
 
-      - name: Start Medusa backend
-        run: nohup npm run backend:dev > backend.log 2>&1 &
-        working-directory: medusa-qa-lab
+      - name: Run Medusa database migrations
+        working-directory: medusa-qa-lab/apps/backend
+        run: npx --no-install medusa db:migrate
 
-      - name: Inspect Backend Logs
+      - name: Start Medusa backend
+        working-directory: medusa-qa-lab/apps/backend
         run: |
-          sleep 5
-          cat medusa-qa-lab/backend.log
+          nohup npm run dev > "$RUNNER_TEMP/medusa-backend.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/medusa-backend.pid"
 
       - name: Backend health check
+        timeout-minutes: 6
         run: |
-          healthy=false
-          for i in {1..30}; do
-            if curl --fail --silent --show-error http://localhost:9000/health; then
-              echo "Backend is healthy!"
-              healthy=true
-              break
-            else
-              echo "Backend not healthy yet (attempt $i/30)"
-              sleep 5
+          backend_pid="$(cat "$RUNNER_TEMP/medusa-backend.pid")"
+
+          for attempt in {1..60}; do
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo "Backend process exited before becoming healthy"
+              tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
+              exit 1
             fi
+
+            if curl --fail --silent --show-error \
+              --connect-timeout 2 --max-time 3 \
+              http://localhost:9000/health; then
+              echo "Backend is healthy!"
+              exit 0
+            fi
+
+            echo "Backend not healthy yet (attempt $attempt/60)"
+            sleep 2
           done
 
-          if [ "$healthy" = false ]; then
-            echo "Backend failed to become healthy"
-            exit 1
-          fi
+          echo "Backend failed to become healthy. Recent logs:"
+          tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
+          exit 1
+
+      - name: Upload Medusa backend logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: medusa-backend-logs
+          path: ${{ runner.temp }}/medusa-backend.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # - name: Start Medusa storefront
       #   run: npm run storefront:dev &
