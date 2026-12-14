@@ -90,6 +90,11 @@ jobs:
         run: nohup npm run backend:dev > backend.log 2>&1 &
         working-directory: medusa-qa-lab
 
+      - name: Inspect Backend Logs
+        run: |
+          sleep 5
+          cat medusa-qa-app/backend.log
+
       - name: Backend health check
         run: |
           healthy=false
