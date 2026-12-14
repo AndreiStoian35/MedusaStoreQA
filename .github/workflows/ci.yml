@@ -66,7 +66,7 @@ jobs:
         with:
           node-version: "24.22.2"
           cache: npm
-          cache-dependency-path: medusa-qa-app/package-lock.json
+          cache-dependency-path: medusa-qa-lab/package-lock.json
 
       - name: Install NodeJs
         run:  npm ci
