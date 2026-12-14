@@ -1,3 +1,4 @@
+
 name: Medusa QA CI pipeline
 
 on:
@@ -7,12 +8,11 @@ on:
 
   workflow_dispatch:
 
-
 jobs:
-
   build:
     name: Build
     runs-on: ubuntu-latest
+
     services:
       postgres:
         image: postgres:17
@@ -48,29 +48,28 @@ jobs:
       JWT_SECRET: ci-only-jwt-secret
       COOKIE_SECRET: ci-only-cookie-secret
 
-
     steps:
-      - name: Checkout repository
+      - name: Checkout Java framework
         uses: actions/checkout@v6
 
-      - name: Checkout Medusa backend
+      - name: Checkout Medusa application
         uses: actions/checkout@v6
         with:
-          repository: AndreiStoian35/medusa-qa-app
+          repository: AndreiStoian35/medusa-qa-lab
           ref: main
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
-          path: medusa-qa-app
+          path: medusa-qa-lab
 
-      - name: NodeJs Setup
+      - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: "24.22.2"
           cache: npm
           cache-dependency-path: medusa-qa-lab/package-lock.json
 
-      - name: Install NodeJs
-        run:  npm ci
-        working-directory: medusa-qa-app
+      - name: Install Node.js dependencies
+        run: npm ci
+        working-directory: medusa-qa-lab
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -81,35 +80,35 @@ jobs:
 
       - name: Verify Java and Maven
         run: |
-          java -version 
+          java -version
           mvn -version
 
-      - name: Build Java Framework
+      - name: Build Java framework
         run: mvn clean package -DskipTests
 
-      - name: Start Medusa Backend
+      - name: Start Medusa backend
         run: nohup npm run backend:dev > backend.log 2>&1 &
-        working-directory: medusa-qa-app
+        working-directory: medusa-qa-lab
 
-      - name: Backend Health Check
+      - name: Backend health check
         run: |
           healthy=false
-          for i in {1..30};do
-            if curl --fail http://localhost:9000/health --silent --show-error; then
+          for i in {1..30}; do
+            if curl --fail --silent --show-error http://localhost:9000/health; then
               echo "Backend is healthy!"
               healthy=true
               break
             else
-              echo "Backend not healthy yet"
+              echo "Backend not healthy yet (attempt $i/30)"
               sleep 5
             fi
           done
-          
+
           if [ "$healthy" = false ]; then
             echo "Backend failed to become healthy"
             exit 1
           fi
 
-#      - name: Start Medusa Storefront
-#        run: npm run storefront:dev&
-#        working-directory: medusa-qa-app
+      # - name: Start Medusa storefront
+      #   run: npm run storefront:dev &
+      #   working-directory: medusa-qa-lab
