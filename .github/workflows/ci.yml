@@ -132,6 +132,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # - name: Start Medusa storefront
-      #   run: npm run storefront:dev &
-      #   working-directory: medusa-qa-lab
+      - name: Start Medusa storefront
+        run: |
+          nohup npm run dev > "$RUNNER_TEMP/medusa-storefront.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/medusa-storefront.pid"
+        working-directory: medusa-qa-lab/apps/storefront
+
