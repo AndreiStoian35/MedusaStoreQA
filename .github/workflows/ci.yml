@@ -78,11 +78,6 @@ jobs:
           java-version: "26"
           cache: maven
 
-      - name: Verify Java and Maven
-        run: |
-          java -version
-          mvn -version
-
       - name: Build Java framework
         run: mvn clean package -DskipTests
 
@@ -155,19 +150,30 @@ jobs:
             --arg email "$CI_ADMIN_EMAIL" \
             --arg password "$admin_password" \
             '{email: $email, password: $password}')"
+
           login_response="$(curl --fail-with-body --silent --show-error \
             --request POST \
             --url http://localhost:9000/auth/user/emailpass \
             --header "Content-Type: application/json" \
             --data "$login_payload")"
+
           jwt_token="$(jq -er '.token' <<< "$login_response")"
 
           channels_response="$(curl --fail-with-body --silent --show-error \
             --url http://localhost:9000/admin/sales-channels \
             --header "Authorization: Bearer $jwt_token")"
+
           sales_channel_id="$(jq -er \
             '[.sales_channels[] | select(.name == "Default Sales Channel")][0].id' \
             <<< "$channels_response")"
+
+          admin_key_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/admin/api-keys \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data '{"title":"GitHub Actions Admin Key","type":"secret"}')"
+          admin_api_key="$(jq -er '.api_key.token' <<< "$admin_key_response")"
 
           publishable_response="$(curl --fail-with-body --silent --show-error \
             --request POST \
@@ -175,10 +181,12 @@ jobs:
             --header "Authorization: Bearer $jwt_token" \
             --header "Content-Type: application/json" \
             --data '{"title":"GitHub Actions Storefront Key","type":"publishable"}')"
+
           publishable_key_id="$(jq -er '.api_key.id' <<< "$publishable_response")"
           publishable_api_key="$(jq -er '.api_key.token' <<< "$publishable_response")"
 
           link_payload="$(jq -n --arg id "$sales_channel_id" '{add: [$id]}')"
+
           curl --fail-with-body --silent --show-error \
             --request POST \
             --url "http://localhost:9000/admin/api-keys/$publishable_key_id/sales-channels" \
@@ -187,13 +195,16 @@ jobs:
             --data "$link_payload" > /dev/null
 
           {
+            echo "admin_api_key=$admin_api_key"
             echo "publishable_api_key=$publishable_api_key"
+            echo "sales_channel_id=$sales_channel_id"
           } >> "$GITHUB_OUTPUT"
 
           echo "::add-mask::$admin_password"
           echo "::add-mask::$jwt_token"
+          echo "::add-mask::$admin_api_key"
           echo "::add-mask::$publishable_api_key"
-          echo "CI API keys created and the publishable key was linked to the default sales channel."
+          echo "CI admin and publishable API keys created; the publishable key was linked to the default sales channel."
 
       - name: Verify Medusa Store API
         env:
@@ -203,6 +214,7 @@ jobs:
 
           for endpoint in regions products; do
             body_file="$RUNNER_TEMP/store-$endpoint.json"
+
             status="$(curl --silent --show-error \
               --output "$body_file" \
               --write-out "%{http_code}" \
@@ -228,17 +240,15 @@ jobs:
           retention-days: 7
 
       - name: Start Medusa storefront
+        working-directory: medusa-qa-lab/apps/storefront
         env:
           NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
           NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
-
         run: |
           nohup npm run dev > "$RUNNER_TEMP/medusa-storefront.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/medusa-storefront.pid"
-        working-directory: medusa-qa-lab/apps/storefront
 
-
-      - name: Storefront Health Check
+      - name: Storefront health check
         timeout-minutes: 6
         run: |
           storefront_pid="$(cat "$RUNNER_TEMP/medusa-storefront.pid")"
@@ -264,3 +274,27 @@ jobs:
           echo "Storefront failed to become healthy. Recent logs:"
           tail -n 200 "$RUNNER_TEMP/medusa-storefront.log"
           exit 1
+
+      - name: Run Java API and UI tests
+        env:
+          CI_ADMIN_API_KEY: ${{ steps.ci-api-keys.outputs.admin_api_key }}
+          CI_PUBLISHABLE_API_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
+          CI_SALES_CHANNEL_ID: ${{ steps.ci-api-keys.outputs.sales_channel_id }}
+        run: |
+          mvn -B -ntp test \
+            -Dheadless=true \
+            -DadminApiKey="$CI_ADMIN_API_KEY" \
+            -DapiKey="$CI_PUBLISHABLE_API_KEY" \
+            -DstoreSalesChannelId="$CI_SALES_CHANNEL_ID" \
+            -DstoreApiUrl="http://localhost:9000/store/" \
+            -DadminApiUrl="http://localhost:9000/admin/" \
+            -DstoreUiUrl="http://localhost:8000/dk/store"
+
+      - name: Upload storefront logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: medusa-storefront-logs
+          path: ${{ runner.temp }}/medusa-storefront.log
+          if-no-files-found: ignore
+          retention-days: 7
