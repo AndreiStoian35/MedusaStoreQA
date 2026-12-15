@@ -148,9 +148,9 @@ jobs:
         run: |
           storefront_pid="$(cat "$RUNNER_TEMP/medusa-storefront.pid")"
 
-          for attempt in {1..60}; do
+          for attempt in {1..20}; do
             if ! kill -0 "$storefront_pid" 2>/dev/null; then
-              echo "Backend process exited before becoming healthy"
+              echo "Storefront process exited before becoming healthy"
               tail -n 200 "$RUNNER_TEMP/medusa-storefront.log"
               exit 1
             fi
@@ -162,7 +162,7 @@ jobs:
               exit 0
             fi
 
-            echo "Storefront not healthy yet (attempt $attempt/60)"
+            echo "Storefront not healthy yet (attempt $attempt/20)"
             sleep 2
           done
 
