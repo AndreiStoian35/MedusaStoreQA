@@ -86,9 +86,11 @@ jobs:
       - name: Build Java framework
         run: mvn clean package -DskipTests
 
-      - name: Run Medusa database migrations
+      - name: Run Medusa migrations and seed initial data
         working-directory: medusa-qa-lab/apps/backend
-        run: npx --no-install medusa db:migrate
+        run: |
+          npx --no-install medusa db:migrate
+          npx --no-install medusa db:migrate:scripts
 
       - name: Start Medusa backend
         working-directory: medusa-qa-lab/apps/backend
@@ -123,6 +125,99 @@ jobs:
           tail -n 200 "$RUNNER_TEMP/medusa-backend.log"
           exit 1
 
+      - name: Create temporary CI admin user
+        working-directory: medusa-qa-lab/apps/backend
+        env:
+          CI_ADMIN_EMAIL: ci-admin@medusa.test
+        run: |
+          set -euo pipefail
+
+          admin_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$admin_password"
+          printf '%s' "$admin_password" > "$RUNNER_TEMP/ci-admin-password"
+          chmod 600 "$RUNNER_TEMP/ci-admin-password"
+
+          npx --no-install medusa user \
+            --email "$CI_ADMIN_EMAIL" \
+            --password "$admin_password"
+
+      - name: Generate CI API keys
+        id: ci-api-keys
+        env:
+          CI_ADMIN_EMAIL: ci-admin@medusa.test
+        run: |
+          set -euo pipefail
+
+          admin_password="$(cat "$RUNNER_TEMP/ci-admin-password")"
+          rm -f "$RUNNER_TEMP/ci-admin-password"
+
+          login_payload="$(jq -n \
+            --arg email "$CI_ADMIN_EMAIL" \
+            --arg password "$admin_password" \
+            '{email: $email, password: $password}')"
+          login_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/auth/user/emailpass \
+            --header "Content-Type: application/json" \
+            --data "$login_payload")"
+          jwt_token="$(jq -er '.token' <<< "$login_response")"
+
+          channels_response="$(curl --fail-with-body --silent --show-error \
+            --url http://localhost:9000/admin/sales-channels \
+            --header "Authorization: Bearer $jwt_token")"
+          sales_channel_id="$(jq -er \
+            '[.sales_channels[] | select(.name == "Default Sales Channel")][0].id' \
+            <<< "$channels_response")"
+
+          publishable_response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url http://localhost:9000/admin/api-keys \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data '{"title":"GitHub Actions Storefront Key","type":"publishable"}')"
+          publishable_key_id="$(jq -er '.api_key.id' <<< "$publishable_response")"
+          publishable_api_key="$(jq -er '.api_key.token' <<< "$publishable_response")"
+
+          link_payload="$(jq -n --arg id "$sales_channel_id" '{add: [$id]}')"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url "http://localhost:9000/admin/api-keys/$publishable_key_id/sales-channels" \
+            --header "Authorization: Bearer $jwt_token" \
+            --header "Content-Type: application/json" \
+            --data "$link_payload" > /dev/null
+
+          {
+            echo "publishable_api_key=$publishable_api_key"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$jwt_token"
+          echo "::add-mask::$publishable_api_key"
+          echo "CI API keys created and the publishable key was linked to the default sales channel."
+
+      - name: Verify Medusa Store API
+        env:
+          CI_PUBLISHABLE_API_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
+        run: |
+          set -euo pipefail
+
+          for endpoint in regions products; do
+            body_file="$RUNNER_TEMP/store-$endpoint.json"
+            status="$(curl --silent --show-error \
+              --output "$body_file" \
+              --write-out "%{http_code}" \
+              --header "x-publishable-api-key: $CI_PUBLISHABLE_API_KEY" \
+              "http://localhost:9000/store/$endpoint")"
+
+            if [ "$status" != "200" ]; then
+              echo "/store/$endpoint returned HTTP $status. Response body:"
+              cat "$body_file"
+              exit 1
+            fi
+
+            echo "/store/$endpoint returned HTTP 200."
+          done
+
       - name: Upload Medusa backend logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -135,7 +230,7 @@ jobs:
       - name: Start Medusa storefront
         env:
           NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
-          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
 
         run: |
           nohup npm run dev > "$RUNNER_TEMP/medusa-storefront.log" 2>&1 < /dev/null &
@@ -169,4 +264,3 @@ jobs:
           echo "Storefront failed to become healthy. Recent logs:"
           tail -n 200 "$RUNNER_TEMP/medusa-storefront.log"
           exit 1
-
