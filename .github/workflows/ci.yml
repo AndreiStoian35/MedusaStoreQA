@@ -134,8 +134,9 @@ jobs:
 
       - name: Start Medusa storefront
         env:
+          NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
           NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY }}
-          ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+
         run: |
           nohup npm run dev > "$RUNNER_TEMP/medusa-storefront.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/medusa-storefront.pid"
