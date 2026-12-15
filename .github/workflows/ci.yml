@@ -327,15 +327,19 @@ jobs:
             -DstoreApiUrl="http://localhost:9000/store/" \
             -DadminApiUrl="http://localhost:9000/admin/" \
             -DstoreUiUrl="http://localhost:8000/dk/store"
-
-      - name: Upload Allure results
+      - name: Generate Allure HTML report
+        if: always()
+        run: |
+          npx --yes allure@3 generate ./target/allure-results
+          
+      - name: Upload Allure HTML report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: allure-results
-          path: "**/allure-results/**"
+          name: allure-html-report
+          path: allure-report/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
 
       - name: Upload Medusa backend logs
         if: failure()
