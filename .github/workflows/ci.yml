@@ -138,3 +138,30 @@ jobs:
           echo $! > "$RUNNER_TEMP/medusa-storefront.pid"
         working-directory: medusa-qa-lab/apps/storefront
 
+      - name: Storefront Health Check
+        timeout-minutes: 6
+        run: |
+          storefront_pid="$(cat "$RUNNER_TEMP/medusa-storefront.pid")"
+
+          for attempt in {1..60}; do
+            if ! kill -0 "$storefront_pid" 2>/dev/null; then
+              echo "Backend process exited before becoming healthy"
+              tail -n 200 "$RUNNER_TEMP/medusa-storefront.log"
+              exit 1
+            fi
+
+            if curl --fail --silent --show-error \
+              --connect-timeout 2 --max-time 3 \
+              http://localhost:8000/dk/store; then
+              echo "Storefront is healthy!"
+              exit 0
+            fi
+
+            echo "Storefront not healthy yet (attempt $attempt/60)"
+            sleep 2
+          done
+
+          echo "Storefront failed to become healthy. Recent logs:"
+          tail -n 200 "$RUNNER_TEMP/medusa-storefront.log"
+          exit 1
+
