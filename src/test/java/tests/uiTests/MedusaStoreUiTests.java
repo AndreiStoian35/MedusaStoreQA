@@ -2,6 +2,7 @@ package tests.uiTests;
 
 import com.microsoft.playwright.Locator;
 import io.qameta.allure.Allure;
+import io.qameta.allure.playwright.AllurePlaywright;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -33,7 +34,7 @@ public class MedusaStoreUiTests extends UiBaseTest {
             assertThat(homepage.getVisibleProductsContainer()).isVisible();
             assertFalse(homepage.getEachProductWrapper().all().isEmpty());
             assertThat(homepage.getSortByContainer()).isVisible();
-            assertThat(homepage.getStorePageTitle()).hasText("All products");
+            assertThat(homepage.getStorePageTitle()).hasText("----");
         });
     }
 

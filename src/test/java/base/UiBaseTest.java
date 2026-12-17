@@ -7,10 +7,9 @@ import context.TestContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import utils.ConfigReader;
-
+import io.qameta.allure.playwright.AllurePlaywright;
 import java.util.HashMap;
 import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class UiBaseTest {
@@ -33,6 +32,7 @@ public class UiBaseTest {
         browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(ConfigReader.getHeadless()));
         browserContext = browser.newContext();
         page = browserContext.newPage();
+        AllurePlaywright.register(page);
 
         apiRequest = playwright.request();
         Map<String,String> headers = new HashMap<>();
@@ -52,6 +52,8 @@ public class UiBaseTest {
 
     @AfterEach
     public void tearDown(){
+        AllurePlaywright.afterTestFailure();
+
         if (browser != null){
             try{
                 browserContext.close();
