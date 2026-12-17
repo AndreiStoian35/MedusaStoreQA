@@ -64,7 +64,7 @@ jobs:
       - name: Checkout Medusa backend and storefront
         uses: actions/checkout@v7
         with:
-          repository: AndreiStoian35/medusa-qa-app
+          repository: AndreiStoian35/medusa-qa-lab
           ref: main
           token: ${{ secrets.MEDUSA_REPO_TOKEN }}
           path: medusa-qa-lab
