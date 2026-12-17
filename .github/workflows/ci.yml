@@ -314,6 +314,7 @@ jobs:
           done
 
       - name: Run Maven tests
+        id: maven-tests
         env:
           CI_ADMIN_API_KEY: ${{ steps.ci-api-keys.outputs.admin_api_key }}
           CI_PUBLISHABLE_API_KEY: ${{ steps.ci-api-keys.outputs.publishable_api_key }}
@@ -327,19 +328,38 @@ jobs:
             -DstoreApiUrl="http://localhost:9000/store/" \
             -DadminApiUrl="http://localhost:9000/admin/" \
             -DstoreUiUrl="http://localhost:8000/dk/store"
+
       - name: Generate Allure HTML report
-        if: always()
+        id: allure-report
+        if: ${{ !cancelled() && (steps.maven-tests.outcome == 'success' || steps.maven-tests.outcome == 'failure') }}
         run: |
-          npx --yes allure@3 generate ./target/allure-results
-          
+          if ! compgen -G 'target/allure-results/*-result.json' > /dev/null; then
+            echo "::warning::No Allure test results were generated; skipping the HTML report."
+            exit 0
+          fi
+
+          npx --yes allure@3.17.0 generate target/allure-results \
+            --config allure.config.mjs --output target/allure-report
+          test -s target/allure-report/index.html
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload Allure HTML report
-        if: always()
+        if: ${{ !cancelled() && steps.allure-report.outputs.available == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: allure-html-report
-          path: allure-report/
+          path: target/allure-report/index.html
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Allure raw results
+        if: ${{ !cancelled() && (steps.maven-tests.outcome == 'success' || steps.maven-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results
+          path: target/allure-results/
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 7
 
       - name: Upload Medusa backend logs
         if: failure()
