@@ -34,7 +34,7 @@ public class MedusaStoreUiTests extends UiBaseTest {
             assertThat(homepage.getVisibleProductsContainer()).isVisible();
             assertFalse(homepage.getEachProductWrapper().all().isEmpty());
             assertThat(homepage.getSortByContainer()).isVisible();
-            assertThat(homepage.getStorePageTitle()).hasText("----");
+            assertThat(homepage.getStorePageTitle()).hasText("All products");
         });
     }
 
