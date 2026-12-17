@@ -199,9 +199,5 @@ public class MedusaStoreUiTests extends UiBaseTest {
 
         assertEquals(expectedProductPrice, actualProductPrice);
 
-
-
-
-
     }
 }
