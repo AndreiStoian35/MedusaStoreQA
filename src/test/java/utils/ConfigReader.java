@@ -15,8 +15,9 @@ public class ConfigReader {
     static{
         try(InputStream inputStream = ConfigReader.class.getClassLoader().getResourceAsStream("config.properties")){
 
-            prop.load(inputStream);
-
+            if (inputStream != null) {
+                prop.load(inputStream);
+            }
         } catch (Exception e) {
             throw new RuntimeException("Could not parse config.properties file" + e);
         }
